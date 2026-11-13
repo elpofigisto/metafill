@@ -51,6 +51,35 @@ ID). `fetch:iap` replaces the file with what App Store Connect has.
 `deliver:iap` creates missing localizations and updates changed ones; it never
 deletes anything, and `--locales a,b` limits it to some locales.
 
+## Screenshots
+
+```bash
+npm run deliver:screenshots -- --app myapp               # dry run: list what would change
+npm run deliver:screenshots -- --app myapp --confirm     # upload
+npm run deliver:screenshots -- --app myapp --dir ~/shots/final --locales de-DE,ja --confirm
+```
+
+Uploads localized screenshots to your editable App Store Connect version. Put
+them in one folder per locale, `<dir>/<locale>/*.png` (or `.jpg`): they are
+shown in file-name order (`01-...`, `02-...`), at most 10 per locale. Without
+`--dir` the folder is `screenshots`, next to the app's `fastlane/metadata`
+folder.
+
+`deliver:metadata` skips screenshots, so this command calls the App Store
+Connect API directly with the same `.p8` key (a raw `.p8` path is required, plus
+Key ID and Issuer ID). It compares each folder with App Store Connect by
+checksum, uploads only the missing images, fixes the order, and waits for Apple
+to accept them; an image Apple refuses (wrong size, for example) is reported.
+Running it again when nothing changed uploads nothing. Locales without a folder
+are not touched, and a locale whose metadata is not in the version yet is
+skipped. Screenshots that are on App Store Connect but not in the folder are
+deleted only with `--replace`. It does **not** submit for review.
+
+Mac and Apple TV apps have one screenshot set, picked automatically. An
+iPhone/iPad app has one set per device size: name it with `--display-type`
+(for example `APP_IPHONE_67` or `APP_IPAD_PRO_3GEN_129`) and point `--dir` at a
+folder that holds only that size.
+
 ## Ratings and reviews
 
 ```bash

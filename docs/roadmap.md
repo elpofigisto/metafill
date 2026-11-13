@@ -28,7 +28,8 @@ in order of how often they'd help. Feedback and PRs are welcome.
   once.
 - **Optional submit-for-review** - an explicit, opt-in flag to submit after
   publishing (off by default, since metafill never submits today).
-- **Screenshots** - manage and order localized screenshots alongside text.
+- **Screenshots in the web UI** - manage and order localized screenshots
+  alongside text (the CLI already uploads them: `npm run deliver:screenshots`).
 - **Live output in the web UI for App Store Connect sync** - same streaming the
   CLI already has.
 

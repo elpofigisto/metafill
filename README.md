@@ -38,6 +38,7 @@ machine with your own keys (BYOK), and sends nothing to any poTeam server.
   Google (Gemini) - or import JSON from any other model.
 - Review per locale, then publish to your App Store Connect draft. metafill
   never submits for review; you do that yourself.
+- Upload localized screenshots from a folder per locale with one command.
 - Export your config to share with teammates (keys are never included).
 
 ## Quick start

@@ -1,7 +1,7 @@
 // Minimal App Store Connect REST API client. fastlane `deliver` covers the app
 // listing, but it can't touch in-app purchase localizations or read customer
-// reviews, so those go straight to the API with the same .p8 key metafill
-// already uses.
+// reviews, and metafill runs it with screenshot uploads off, so those go
+// straight to the API with the same .p8 key metafill already uses.
 
 import { createSign } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -31,6 +31,8 @@ export interface AscClient {
   /** Every page of a list together with the resources asked for via `include=`. */
   listWithIncluded<A>(pathOrUrl: string): Promise<{ data: AscResource<A>[]; included: AscResource[] }>;
   send<A>(method: "POST" | "PATCH", apiPath: string, body: unknown): Promise<AscResource<A>>;
+  /** For calls that answer 204 No Content: deletes and relationship updates. */
+  call(method: "PATCH" | "DELETE", apiPath: string, body?: unknown): Promise<void>;
 }
 
 function base64Url(value: string | Buffer): string {
@@ -137,6 +139,9 @@ export async function createAscClient(
     async send<A>(method: "POST" | "PATCH", apiPath: string, body: unknown) {
       const result = (await request(method, apiPath, body)) as { data: AscResource<A> };
       return result.data;
+    },
+    async call(method: "PATCH" | "DELETE", apiPath: string, body?: unknown) {
+      await request(method, apiPath, body);
     },
   };
 }
