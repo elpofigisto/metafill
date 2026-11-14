@@ -83,6 +83,49 @@ Each app is a card:
   or key.
 - **Add app**, **Remove**, **Save apps**.
 
+## In-app purchases screen
+
+Open **In-app purchases** from the top bar. Pick the app, then **Fetch from App
+Store Connect** to load every in-app purchase with its localized display name
+and description. Each product shows the languages it has; **Show all N
+languages** adds empty rows for the rest. Counters turn red past the 30 / 45
+character limits. **Save** writes `in_app_purchases.json`; **Review changes to
+publish** compares the saved file with App Store Connect and lists each new or
+changed localization, and **Upload** sends exactly that list. Products removed
+from sale are hidden unless you show them.
+
+Each product also shows its **Price**: the base country and every country priced
+by hand, with what you get after Apple's commission, loaded live from App Store
+Connect. **Show all countries** lists every country with its current price
+(automatic ones in grey); search by name or code. Type a price into any country
+to set it by hand, pick **Base** to make a country the base for the automatic
+prices, or **Make automatic** to hand it back to Apple. Clicking a price field
+offers the prices Apple allows there, and a price Apple doesn't offer turns
+red. After **Save**, **Review changes to publish** lists new prices separately
+from text changes, with before and after per country, and **Change prices**
+applies only those. Prices go live right away.
+
+## Ratings & reviews screen
+
+Open **Reviews** from the top bar. Pick the app, then **Fetch from App Store
+Connect** to load every written review (stars, title, text, country, and your
+developer response) and save it to `customer_reviews.json`. Nothing is ever sent
+back: the screen is read-only.
+
+- **Summary** - the average of written reviews with a 5-to-1 star breakdown, the
+  overall rating across all countries (see below), and how many reviews still
+  have no developer response.
+- **By country** - one row per country: written reviews, their average, the
+  star breakdown, reviews without a response, and the latest review date. For
+  iPhone/iPad and Apple TV apps it also shows each country's public rating total
+  and average, which include star-only ratings. Click a row to filter the list.
+- **Reviews** - filter by country, stars, or "No response only".
+
+Apple doesn't publish rating totals for Mac apps (the public App Store lookup
+reports zero for every Mac app), so for Mac apps the numbers come from written
+reviews only. Star-only ratings are visible only on the Ratings page in App
+Store Connect.
+
 ## Settings screen
 
 Shared by every app; an app can override any of these under its Advanced section.
