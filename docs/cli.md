@@ -41,6 +41,8 @@ timestamped file in `logs/`.
 npm run fetch:iap -- --app myapp                 # App Store Connect -> in_app_purchases.json
 npm run deliver:iap -- --app myapp               # dry run: list what would change
 npm run deliver:iap -- --app myapp --confirm     # upload those changes
+npm run deliver:iap -- --app myapp --prices              # dry run: price changes
+npm run deliver:iap -- --app myapp --prices --confirm    # change the prices
 ```
 
 In-app purchase display names (30 characters) and descriptions (45 characters)
@@ -50,6 +52,19 @@ with the same `.p8` key (a raw `.p8` path is required, plus Key ID and Issuer
 ID). `fetch:iap` replaces the file with what App Store Connect has.
 `deliver:iap` creates missing localizations and updates changed ones; it never
 deletes anything, and `--locales a,b` limits it to some locales.
+
+Each product's price lives in the same file under `pricing`: the base country
+(`baseTerritory`, an App Store code such as `USA` or `DEU`) and the prices set
+by hand (`prices`, in each country's currency). Every country not listed
+follows the base price automatically, as in App Store Connect. Prices are only
+sent with `--prices`, never with a text push: for each product whose base
+country or hand-set prices differ, the whole price schedule is replaced with
+the file's set, so removing a country hands it back to its automatic price.
+A price must be one App Store Connect offers in that country; otherwise the
+dry run names the nearest ones. Changes already scheduled for a future date in
+App Store Connect are kept as they are. Price changes go live right away and
+need no review. Consumables and non-consumables only; subscriptions are not
+covered.
 
 ## Screenshots
 

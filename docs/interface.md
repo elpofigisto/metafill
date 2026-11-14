@@ -94,6 +94,17 @@ publish** compares the saved file with App Store Connect and lists each new or
 changed localization, and **Upload** sends exactly that list. Products removed
 from sale are hidden unless you show them.
 
+Each product also shows its **Price**: the base country and every country priced
+by hand, with what you get after Apple's commission, loaded live from App Store
+Connect. **Show all countries** lists every country with its current price
+(automatic ones in grey); search by name or code. Type a price into any country
+to set it by hand, pick **Base** to make a country the base for the automatic
+prices, or **Make automatic** to hand it back to Apple. Clicking a price field
+offers the prices Apple allows there, and a price Apple doesn't offer turns
+red. After **Save**, **Review changes to publish** lists new prices separately
+from text changes, with before and after per country, and **Change prices**
+applies only those. Prices go live right away.
+
 ## Ratings & reviews screen
 
 Open **Reviews** from the top bar. Pick the app, then **Fetch from App Store

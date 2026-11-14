@@ -1,10 +1,13 @@
-// In-app purchase display names and descriptions, per locale.
+// In-app purchase display names and descriptions, per locale, plus each
+// product's prices (see ./in-app-purchase-prices).
 //
 // They live in one JSON file next to the app's fastlane metadata folder
 // (`<metadataPath>/../in_app_purchases.json`) so they are versioned with the
 // rest of the listing. `fetch` replaces the file with what App Store Connect
 // has; `publish` diffs the file against App Store Connect and creates or
 // updates only the localizations that differ. Nothing is ever deleted remotely.
+// Prices are published separately (planIapPricePush), so pushing text never
+// touches a price.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -13,7 +16,20 @@ import { resolveCredentials, metadataRootForApp } from "./app-registry";
 import { ALL_LOCALES, assertSupportedLocale, charCount, normalizeLocale } from "./app-store-metadata";
 import { createAscClient, type AscClient } from "./asc-api";
 import { hasProp, toMessage } from "./errors";
-import { IAP_LIMITS, INACTIVE_IAP_STATES, type IapField } from "./in-app-purchase-fields";
+import { IAP_LIMITS, INACTIVE_IAP_STATES, validatePricing, type IapField } from "./in-app-purchase-fields";
+import {
+  applyPriceChange,
+  fetchPriceTable,
+  fetchPricing,
+  fetchTerritoryPricePoints,
+  normalizePricing,
+  planPriceChange,
+  type IapPriceChange,
+  type IapPricePoint,
+  type IapPriceTable,
+  type IapPricing,
+} from "./in-app-purchase-prices";
+import { isKnownTerritory } from "./territories";
 import type { AppConfig, Credentials } from "./types";
 
 export const IAP_FILE = "in_app_purchases.json";
@@ -31,6 +47,8 @@ export interface IapProduct {
   type: string;
   state: string;
   localizations: Record<string, IapLocalization>;
+  /** Absent in files fetched before metafill knew prices; then prices are never published. */
+  pricing?: IapPricing;
 }
 
 export interface IapDocument {
@@ -115,24 +133,32 @@ export function normalizeIapDocument(raw: unknown): IapDocument {
       localizations[locale] = normalizeLocalization(value);
     }
 
+    const productId = String(product.productId ?? "").trim();
+    const pricing = normalizePricing(product.pricing, productId);
+
     return {
       ascId,
-      productId: String(product.productId ?? "").trim(),
+      productId,
       referenceName: String(product.referenceName ?? "").trim(),
       type: String(product.type ?? "").trim(),
       state: String(product.state ?? "").trim(),
       localizations: sortLocalizations(localizations),
+      ...(pricing ? { pricing } : {}),
     };
   });
 
   return { fetchedAt: String(source.fetchedAt ?? ""), products };
 }
 
-/** Over-limit and missing-name problems, as human-readable lines. */
+/** Over-limit, missing-name and price problems, as human-readable lines. */
 export function validateIapDocument(document: IapDocument): string[] {
   const problems: string[] = [];
 
   for (const product of document.products) {
+    if (product.pricing) {
+      problems.push(...validatePricing(product.productId, product.pricing));
+    }
+
     for (const [locale, localization] of Object.entries(product.localizations)) {
       const isEmpty = !localization.name && !localization.description;
 
@@ -234,6 +260,7 @@ export async function fetchRemoteIapDocument(
       type: purchase.attributes.inAppPurchaseType,
       state: purchase.attributes.state,
       localizations: sortLocalizations(localizations),
+      pricing: await fetchPricing(client, purchase.id),
     });
   }
 
@@ -388,4 +415,86 @@ export function describeIapChange(change: IapChange): string {
   }
   const before = `"${change.before?.name}" / "${change.before?.description}"`;
   return `~ ${change.productId} ${change.locale}: ${before} -> ${after}`;
+}
+
+/**
+ * Compare every product's local `pricing` with App Store Connect. Products
+ * without `pricing` in the file are skipped. Throws, listing every problem,
+ * when a price is invalid or not one App Store Connect offers.
+ */
+export async function planIapPricePush(
+  app: AppConfig,
+  settings: Credentials,
+  document: IapDocument,
+  { rootDir = process.cwd() }: { rootDir?: string } = {},
+): Promise<{ client: AscClient; changes: IapPriceChange[] }> {
+  const client = await clientFor(app, settings, rootDir);
+  const changes: IapPriceChange[] = [];
+  const problems: string[] = [];
+
+  for (const product of document.products) {
+    try {
+      const change = await planPriceChange(client, product);
+      if (change) {
+        changes.push(change);
+      }
+    } catch (error) {
+      problems.push(toMessage(error));
+    }
+  }
+
+  if (problems.length > 0) {
+    throw new Error(`Fix these prices before publishing:\n${problems.join("\n")}`);
+  }
+
+  return { client, changes };
+}
+
+/** Apply every price change, continuing past failures, and return the ones that failed. */
+export async function applyIapPriceChanges(
+  client: AscClient,
+  changes: IapPriceChange[],
+): Promise<Array<{ change: IapPriceChange; error: string }>> {
+  const failed: Array<{ change: IapPriceChange; error: string }> = [];
+
+  for (const change of changes) {
+    try {
+      await applyPriceChange(client, change);
+    } catch (error) {
+      failed.push({ change, error: toMessage(error) });
+    }
+  }
+
+  return failed;
+}
+
+function requireAscId(ascId: string): string {
+  if (!/^\d+$/.test(ascId)) {
+    throw new Error(`"${ascId}" is not an in-app purchase id.`);
+  }
+  return ascId;
+}
+
+/** Live: every country's current price of one product, with proceeds. */
+export async function fetchIapPriceTable(
+  app: AppConfig,
+  settings: Credentials,
+  ascId: string,
+  rootDir: string = process.cwd(),
+): Promise<IapPriceTable> {
+  return fetchPriceTable(await clientFor(app, settings, rootDir), requireAscId(ascId));
+}
+
+/** Live: every price App Store Connect offers for the product in one country. */
+export async function fetchIapPricePoints(
+  app: AppConfig,
+  settings: Credentials,
+  ascId: string,
+  territory: string,
+  rootDir: string = process.cwd(),
+): Promise<IapPricePoint[]> {
+  if (!isKnownTerritory(territory)) {
+    throw new Error(`"${territory}" is not an App Store country code.`);
+  }
+  return fetchTerritoryPricePoints(await clientFor(app, settings, rootDir), requireAscId(ascId), territory);
 }

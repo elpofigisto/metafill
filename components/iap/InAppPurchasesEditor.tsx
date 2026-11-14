@@ -5,11 +5,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ALL_LOCALES, charCount, LOCALE_LABELS } from "../../lib/app-store-metadata";
 import { toMessage } from "../../lib/errors";
-import { IAP_LIMITS, INACTIVE_IAP_STATES, type IapField } from "../../lib/in-app-purchase-fields";
+import { IAP_LIMITS, INACTIVE_IAP_STATES, validatePricing, type IapField } from "../../lib/in-app-purchase-fields";
+import type { IapPriceChange, IapPriceRow, IapPricing } from "../../lib/in-app-purchase-prices";
 import type { IapChange, IapDocument, IapLocalization, IapProduct } from "../../lib/in-app-purchases";
+import { territoryName } from "../../lib/territories";
 import type { AppConfig } from "../../lib/types";
 import { loadApps } from "../metadata/metadataClient";
 import { fetchIap, loadIap, publishIap, saveIap } from "./iapClient";
+import PricePanel from "./PricePanel";
 
 // Shared with the metadata editor so the chosen app follows you between pages.
 const STORAGE_KEY = "selectedMetadataAppId";
@@ -37,19 +40,47 @@ function storeAppId(appId: string) {
   }
 }
 
+interface PendingChanges {
+  changes: IapChange[];
+  priceChanges: IapPriceChange[];
+  textError?: string;
+  priceError?: string;
+}
+
 function describeChange(change: IapChange): string {
   const after = `${change.after.name} — ${change.after.description || "(no description)"}`;
   return change.action === "create" ? after : `${change.before?.name} — ${change.before?.description} → ${after}`;
 }
 
+function describePriceRow(row: IapPriceRow): string {
+  const before = !row.before
+    ? "no price"
+    : `${row.before.price} ${row.currency}${row.before.manual ? "" : " (automatic)"}`;
+  const after = row.after === null ? "automatic" : `${row.after} ${row.currency}`;
+  return `${before} → ${after}${row.proceeds ? ` (you get ${row.proceeds})` : ""}`;
+}
+
+function describeBase(change: IapPriceChange): string {
+  const { before, after } = change.baseTerritory;
+  return before === after
+    ? `base ${territoryName(after)}`
+    : `base ${before ? territoryName(before) : "none"} → ${territoryName(after)}`;
+}
+
 function ProductPanel({
+  appId,
   product,
   disabled,
+  priceVersion,
   onChange,
+  onPricingChange,
 }: {
+  appId: string;
   product: IapProduct;
   disabled: boolean;
+  priceVersion: number;
   onChange: (locale: string, field: IapField, value: string) => void;
+  onPricingChange: (pricing: IapPricing) => void;
 }) {
   const [showEmpty, setShowEmpty] = useState(false);
   const filled = ALL_LOCALES.filter((locale) => product.localizations[locale]);
@@ -71,6 +102,15 @@ function ProductPanel({
           {filled.length}/{ALL_LOCALES.length} languages
         </span>
       </div>
+
+      <PricePanel
+        appId={appId}
+        ascId={product.ascId}
+        disabled={disabled}
+        key={`${product.ascId}-${priceVersion}`}
+        pricing={product.pricing}
+        onChange={onPricingChange}
+      />
 
       <div className="iap-table">
         <div className="iap-row iap-head">
@@ -126,8 +166,10 @@ export default function InAppPurchasesEditor() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [pending, setPending] = useState<IapChange[] | null>(null);
+  const [pending, setPending] = useState<PendingChanges | null>(null);
   const [showInactive, setShowInactive] = useState(false);
+  // Bumped after prices are published so each product's live price table reloads.
+  const [priceVersion, setPriceVersion] = useState(0);
 
   const load = useCallback(async (nextAppId: string) => {
     setBusy("Loading…");
@@ -165,6 +207,9 @@ export default function InAppPurchasesEditor() {
   const problems = useMemo(() => {
     const lines: string[] = [];
     for (const product of document?.products ?? []) {
+      if (product.pricing) {
+        lines.push(...validatePricing(product.productId, product.pricing));
+      }
       for (const [locale, localization] of Object.entries(product.localizations)) {
         if (localization.description && !localization.name) {
           lines.push(`${product.productId} ${locale}: display name is required.`);
@@ -220,6 +265,20 @@ export default function InAppPurchasesEditor() {
     setMessage("");
   }
 
+  function updatePricing(ascId: string, pricing: IapPricing) {
+    setDocument((current) =>
+      current
+        ? {
+            ...current,
+            products: current.products.map((product) => (product.ascId === ascId ? { ...product, pricing } : product)),
+          }
+        : current,
+    );
+    setDirty(true);
+    setPending(null);
+    setMessage("");
+  }
+
   async function run(label: string, action: () => Promise<void>) {
     setBusy(label);
     setError("");
@@ -261,19 +320,53 @@ export default function InAppPurchasesEditor() {
   const preview = () =>
     run("Comparing with App Store Connect…", async () => {
       const payload = await publishIap(appId, false);
-      setPending(payload.changes);
-      if (payload.changes.length === 0) {
+      const next: PendingChanges = {
+        changes: payload.changes ?? [],
+        priceChanges: payload.priceChanges ?? [],
+        textError: payload.textError,
+        priceError: payload.priceError,
+      };
+      const nothing = !next.changes.length && !next.priceChanges.length && !next.textError && !next.priceError;
+      setPending(nothing ? null : next);
+      if (nothing) {
         setMessage("Everything already matches App Store Connect.");
       }
     });
 
+  // Drop one side of the review; the panel closes when nothing is left.
+  function clearPending(side: "text" | "prices") {
+    setPending((current) => {
+      if (!current) {
+        return current;
+      }
+      const next =
+        side === "text"
+          ? { ...current, changes: [], textError: undefined }
+          : { ...current, priceChanges: [], priceError: undefined };
+      return next.changes.length || next.priceChanges.length || next.textError || next.priceError ? next : null;
+    });
+  }
+
   const upload = () =>
     run("Uploading…", async () => {
-      const payload = await publishIap(appId, true);
-      setPending(null);
-      setMessage(`Uploaded ${payload.applied} of ${payload.changes.length} change(s) to App Store Connect.`);
+      const payload = await publishIap(appId, true, "text");
+      const total = payload.changes?.length ?? 0;
+      clearPending("text");
+      setMessage(`Uploaded ${payload.applied} of ${total} change(s) to App Store Connect.`);
       if (payload.failed?.length) {
         setError(payload.failed.map((entry) => `${entry.productId} ${entry.locale}: ${entry.error}`).join("\n"));
+      }
+    });
+
+  const uploadPrices = () =>
+    run("Changing prices…", async () => {
+      const payload = await publishIap(appId, true, "prices");
+      const total = payload.priceChanges?.length ?? 0;
+      clearPending("prices");
+      setPriceVersion((version) => version + 1);
+      setMessage(`Changed the prices of ${payload.applied} of ${total} product(s) in App Store Connect.`);
+      if (payload.failed?.length) {
+        setError(payload.failed.map((entry) => `${entry.productId}: ${entry.error}`).join("\n"));
       }
     });
 
@@ -329,7 +422,7 @@ export default function InAppPurchasesEditor() {
           Review changes to publish
         </button>
         <span className={dirty ? "dirty-pill" : "clean-pill"}>{dirty ? "Unsaved changes" : "Saved"}</span>
-        {problems.length > 0 ? <span className="warning-pill">Over limit</span> : null}
+        {problems.length > 0 ? <span className="warning-pill">Needs fixing</span> : null}
       </section>
 
       {busy ? <div className="notice">{busy}</div> : null}
@@ -344,27 +437,69 @@ export default function InAppPurchasesEditor() {
         </div>
       ) : null}
 
-      {pending && pending.length > 0 ? (
+      {pending?.textError ? (
+        <div className="notice error">Names and descriptions: {pending.textError}</div>
+      ) : null}
+
+      {pending && pending.changes.length > 0 ? (
         <section className="panel iap-pending">
           <div className="panel-header">
-            <h2>{pending.length} change(s) for App Store Connect</h2>
+            <h2>{pending.changes.length} text change(s) for App Store Connect</h2>
             <div className="panel-actions">
-              <button className="ghost-button" disabled={locked} type="button" onClick={() => setPending(null)}>
+              <button className="ghost-button" disabled={locked} type="button" onClick={() => clearPending("text")}>
                 Cancel
               </button>
               <button disabled={locked} type="button" onClick={upload}>
-                Upload {pending.length} change(s)
+                Upload {pending.changes.length} change(s)
               </button>
             </div>
           </div>
           <ul>
-            {pending.map((change) => (
+            {pending.changes.map((change) => (
               <li key={`${change.ascId}-${change.locale}`}>
                 <strong>{change.action === "create" ? "New" : "Update"}</strong> {change.productId}{" "}
                 <code>{change.locale}</code>: {describeChange(change)}
               </li>
             ))}
           </ul>
+        </section>
+      ) : null}
+
+      {pending?.priceError ? <div className="notice error">Prices: {pending.priceError}</div> : null}
+
+      {pending && pending.priceChanges.length > 0 ? (
+        <section className="panel iap-pending iap-pending-prices">
+          <div className="panel-header">
+            <div>
+              <h2>New prices for {pending.priceChanges.length} product(s)</h2>
+              <p className="iap-product-meta">Price changes go live in the store right away; no review needed.</p>
+            </div>
+            <div className="panel-actions">
+              <button className="ghost-button" disabled={locked} type="button" onClick={() => clearPending("prices")}>
+                Cancel
+              </button>
+              <button disabled={locked} type="button" onClick={uploadPrices}>
+                Change prices of {pending.priceChanges.length} product(s)
+              </button>
+            </div>
+          </div>
+          {pending.priceChanges.map((change) => (
+            <div className="iap-price-change" key={change.ascId}>
+              <p>
+                <strong>{change.productId}</strong> · {describeBase(change)} · {change.automaticCount} countries follow
+                it automatically
+              </p>
+              {change.rows.length > 0 ? (
+                <ul>
+                  {change.rows.map((row) => (
+                    <li key={row.territory}>
+                      {territoryName(row.territory)} <code>{row.territory}</code>: {describePriceRow(row)}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ))}
         </section>
       ) : null}
 
@@ -381,10 +516,13 @@ export default function InAppPurchasesEditor() {
       <div className="iap-products">
         {visibleProducts.map((product) => (
           <ProductPanel
+            appId={appId}
             disabled={locked}
             key={product.ascId}
+            priceVersion={priceVersion}
             product={product}
             onChange={(locale, field, value) => updateLocalization(product.ascId, locale, field, value)}
+            onPricingChange={(pricing) => updatePricing(product.ascId, pricing)}
           />
         ))}
       </div>

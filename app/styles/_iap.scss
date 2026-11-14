@@ -86,8 +86,118 @@
   transform: translateY(-50%);
 }
 
+.iap-prices {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.iap-prices-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.iap-prices-header h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.iap-price-summary,
+.iap-price-note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.iap-price-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.iap-price-table {
+  display: grid;
+  gap: 4px;
+}
+
+.iap-price-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.4fr) minmax(100px, 140px) 76px minmax(76px, 100px) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.iap-price-row:not(.iap-head):not(.manual) .iap-locale {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.iap-price-cell input {
+  width: 100%;
+}
+
+.iap-price-cell input.invalid {
+  border-color: var(--error-text);
+  background: var(--error-bg);
+}
+
+.iap-currency,
+.iap-proceeds,
+.iap-auto {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.iap-price-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.iap-base {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.iap-base input {
+  width: auto;
+  margin: 0;
+}
+
+.iap-price-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.iap-price-search {
+  width: min(240px, 100%);
+}
+
+.iap-price-hint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
 .iap-pending {
   margin-bottom: 16px;
+}
+
+.iap-price-change + .iap-price-change {
+  margin-top: 12px;
+}
+
+.iap-price-change p {
+  margin: 0 0 6px;
+  font-size: 14px;
 }
 
 .iap-pending ul {
@@ -114,5 +224,20 @@
 
   .iap-head {
     display: none;
+  }
+
+  .iap-price-row {
+    grid-template-columns: minmax(0, 1fr) minmax(90px, 120px) auto;
+    gap: 6px 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .iap-price-row .iap-locale {
+    grid-column: 1 / -1;
+  }
+
+  .iap-price-status {
+    grid-column: 1 / -1;
   }
 }

@@ -27,6 +27,8 @@ interface AscListResponse<A> {
 }
 
 export interface AscClient {
+  /** One resource (e.g. a to-one relationship) together with its `include=` resources. */
+  get<A>(apiPath: string): Promise<{ data: AscResource<A>; included: AscResource[] }>;
   list<A>(pathOrUrl: string): Promise<AscResource<A>[]>;
   /** Every page of a list together with the resources asked for via `include=`. */
   listWithIncluded<A>(pathOrUrl: string): Promise<{ data: AscResource<A>[]; included: AscResource[] }>;
@@ -55,6 +57,17 @@ function signToken(creds: Credentials, privateKey: string): string {
     .sign({ key: privateKey, dsaEncoding: "ieee-p1363" });
 
   return `${header}.${payload}.${base64Url(signature)}`;
+}
+
+/** An App Store Connect API failure, with the HTTP status for callers that branch on it (e.g. 404). */
+export class AscApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AscApiError";
+  }
 }
 
 // Apple's error body is { errors: [{ title, detail }] }; surface the details.
@@ -110,7 +123,7 @@ export async function createAscClient(
     const json: unknown = text ? JSON.parse(text) : {};
 
     if (!response.ok) {
-      throw new Error(describeError(response.status, json));
+      throw new AscApiError(response.status, describeError(response.status, json));
     }
 
     return json;
@@ -132,6 +145,10 @@ export async function createAscClient(
   }
 
   return {
+    async get<A>(apiPath: string) {
+      const result = (await request("GET", apiPath)) as { data: AscResource<A>; included?: AscResource[] };
+      return { data: result.data, included: result.included ?? [] };
+    },
     async list<A>(pathOrUrl: string) {
       return (await listWithIncluded<A>(pathOrUrl)).data;
     },

@@ -34,7 +34,7 @@ function parseArgs(argv: string[]): { app: string; help: boolean } {
 
 function printHelp(): void {
   console.log(`
-Download in-app purchase display names and descriptions from App Store Connect.
+Download in-app purchase display names, descriptions and prices from App Store Connect.
 
 Usage:
   npm run fetch:iap -- --app netprobe
@@ -58,7 +58,11 @@ async function main(): Promise<void> {
 
   for (const product of document.products) {
     const locales = Object.keys(product.localizations);
-    console.log(`${product.productId} (${product.state}): ${locales.length} locale(s) ${locales.join(", ")}`);
+    const base = product.pricing?.prices[product.pricing.baseTerritory];
+    const price = base
+      ? `${base.price} ${base.currency} in ${product.pricing?.baseTerritory}, ${Object.keys(product.pricing?.prices ?? {}).length} hand-set countries`
+      : "no price";
+    console.log(`${product.productId} (${product.state}): ${locales.length} locale(s) ${locales.join(", ")}; ${price}`);
   }
 
   console.log(`\nSaved ${document.products.length} in-app purchase(s) to ${path.relative(rootDir, iapFileForApp(rootDir, app))}`);
